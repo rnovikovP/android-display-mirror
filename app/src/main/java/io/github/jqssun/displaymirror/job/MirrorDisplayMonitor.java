@@ -11,6 +11,7 @@ import io.github.jqssun.displaymirror.ProjectionService;
 import io.github.jqssun.displaymirror.State;
 import io.github.jqssun.displaymirror.airplay.AirPlayState;
 import io.github.jqssun.displaymirror.displaylink.DisplaylinkState;
+import io.github.jqssun.displaymirror.sunshine.SunshineState;
 
 public class MirrorDisplayMonitor {
   private static boolean registered = false;
@@ -29,6 +30,16 @@ public class MirrorDisplayMonitor {
                 .postDelayed(
                     () -> {
                       if (ProjectionService.instance == null) {
+                        return;
+                      }
+                      // DisplayManager also reports displays owned by other apps and by the OS.
+                      // Resolve ownership after the delay, as the streaming backend might not
+                      // have published its display ID at the time of the onDisplayAdded callback.
+                      if (!isManagedDisplay(
+                          displayId,
+                          AirPlayState.getVirtualDisplayId(),
+                          DisplaylinkState.getVirtualDisplayId(),
+                          SunshineState.getVirtualDisplayId())) {
                         return;
                       }
                       String targetScreen = _resolveTargetScreen(displayId);
@@ -55,6 +66,14 @@ public class MirrorDisplayMonitor {
           public void onDisplayChanged(int displayId) {}
         },
         null);
+  }
+
+  static boolean isManagedDisplay(
+      int displayId, int airPlayDisplayId, int displaylinkDisplayId, int sunshineDisplayId) {
+    return displayId > Display.DEFAULT_DISPLAY
+        && (displayId == airPlayDisplayId
+            || displayId == displaylinkDisplayId
+            || displayId == sunshineDisplayId);
   }
 
   private static String _resolveTargetScreen(int displayId) {
