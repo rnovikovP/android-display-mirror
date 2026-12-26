@@ -1,9 +1,9 @@
-name: Quest test APK
+name: Quest AirPlay latency experiment
 
 on:
   push:
     branches:
-      - 'test/quest-display-relaunch'
+      - 'test/airplay-low-latency'
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,31 @@ jobs:
         with:
           go-version: '1.25.10'
 
+      # Test-only A/B variant. Keep upstream's 500ms compatibility default
+      # intact in the source repository and preserve RECORD Audio-Latency.
+      - name: Experiment with a 100ms shared audio/video playout floor
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("doubletake/doubletake/internal/airplay")
+
+          def replace_once(path, old, new):
+              source = path.read_text()
+              if source.count(old) != 1:
+                  raise SystemExit(f"Unexpected pinned source: {path}")
+              path.write_text(source.replace(old, new, 1))
+
+          replace_once(root / "latency.go",
+                       "const conservativePlayoutLatency = 500 * time.Millisecond",
+                       "const conservativePlayoutLatency = 100 * time.Millisecond")
+          replace_once(root / "mirror.go",
+                       "\tsession := &MirrorSession{",
+                       '\tdbg("[LATENCY-EXPERIMENT] effective AV playout lead=%v audioSamples=%d", sessionLatency, audioLatencySamples)\n\tsession := &MirrorSession{')
+          PY
+          gofmt -w doubletake/doubletake/internal/airplay/{latency,mirror}.go
+          git -C doubletake/doubletake diff --check
+          git -C doubletake/doubletake diff
+
       - name: Build AirPlay library and test APK
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)
@@ -43,9 +68,9 @@ jobs:
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
 
-      - name: Upload locally installable test APK
+      - name: Upload low-latency test APK
         uses: actions/upload-artifact@v4
         with:
-          name: mirror-quest-test-apk
+          name: mirror-quest-latency-100ms-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
